@@ -40,7 +40,11 @@ const STATUS_OPTIONS = [
   "interview_1", "interview_2", "hr_interview", "offer", "rejected",
 ];
 
-export function JobTable() {
+interface JobTableProps {
+  onAskAI?: (job: Job, prompt?: string) => void;
+}
+
+export function JobTable({ onAskAI }: JobTableProps = {}) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [sorting, setSorting] = useState<SortingState>([
@@ -418,6 +422,7 @@ export function JobTable() {
       <AnimatePresence>
         {selectedJob && (
           <DetailDrawer
+            onAskAI={onAskAI}
             job={selectedJob}
             onClose={() => setSelectedJob(null)}
             onUpdate={handleUpdateJob}

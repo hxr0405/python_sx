@@ -34,8 +34,16 @@ export default function Home() {
   const [showPasteModal, setShowPasteModal] = useState(false);
   const [showAIChat, setShowAIChat] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [aiJob, setAiJob] = useState<import("@/lib/api").Job | null>(null);
+  const [aiPrompt, setAiPrompt] = useState<string | null>(null);
 
   const handleRefresh = () => setRefreshKey((k) => k + 1);
+
+  const handleAskAI = (job?: import("@/lib/api").Job | null, prompt?: string) => {
+    setAiJob(job || null);
+    setAiPrompt(prompt || null);
+    setShowAIChat(true);
+  };
 
   return (
     <div className="min-h-screen bg-[#F5F5F7]">
@@ -113,7 +121,7 @@ export default function Home() {
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2 }}
           >
-            {activeTab === "jobs" && <JobTable key={refreshKey} />}
+            {activeTab === "jobs" && <JobTable key={refreshKey} onAskAI={handleAskAI} />}
             {activeTab === "kanban" && <KanbanBoard key={refreshKey} />}
             {activeTab === "insights" && <MarketInsights key={refreshKey} />}
             {activeTab === "settings" && <SettingsPanel />}
@@ -135,7 +143,15 @@ export default function Home() {
       {/* AI Chat Panel */}
       <AnimatePresence>
         {showAIChat && (
-          <AIChatPanel onClose={() => setShowAIChat(false)} />
+          <AIChatPanel
+            onClose={() => {
+              setShowAIChat(false);
+              setAiJob(null);
+              setAiPrompt(null);
+            }}
+            currentJob={aiJob}
+            initialPrompt={aiPrompt}
+          />
         )}
       </AnimatePresence>
     </div>

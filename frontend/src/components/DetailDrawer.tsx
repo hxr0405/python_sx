@@ -11,6 +11,7 @@ import {
   ChevronRight,
   Shield,
   AlertCircle,
+  Bot,
 } from "lucide-react";
 import {
   Job,
@@ -24,6 +25,7 @@ interface DetailDrawerProps {
   job: Job;
   onClose: () => void;
   onUpdate: (id: string, data: Partial<Job>) => void;
+  onAskAI?: (job: Job, prompt?: string) => void;
 }
 
 const INTEREST_OPTIONS = [
@@ -33,7 +35,7 @@ const INTEREST_OPTIONS = [
   { value: "skip", label: "不考虑", color: "text-red-500 bg-red-50" },
 ];
 
-export function DetailDrawer({ job, onClose, onUpdate }: DetailDrawerProps) {
+export function DetailDrawer({ job, onClose, onUpdate, onAskAI }: DetailDrawerProps) {
   const [showJdResp, setShowJdResp] = useState(true);
   const [showJdReq, setShowJdReq] = useState(true);
   const [showEvidence, setShowEvidence] = useState(false);
@@ -121,16 +123,27 @@ export function DetailDrawer({ job, onClose, onUpdate }: DetailDrawerProps) {
               {opt.label}
             </button>
           ))}
-          {job.source_url && (
-            <a
-              href={job.source_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="ml-auto p-2 hover:bg-gray-100 rounded-button transition-colors"
-            >
-              <ExternalLink size={16} className="text-gray-400" />
-            </a>
-          )}
+          <div className="ml-auto flex items-center gap-1">
+            {onAskAI && (
+              <button
+                onClick={() => onAskAI(job, "__decode_jd__")}
+                className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium bg-gradient-to-r from-orange-50 to-red-50 text-orange-600 rounded-button hover:from-orange-100 hover:to-red-100 border border-orange-200 transition-all"
+              >
+                <Bot size={13} />
+                黑话翻译
+              </button>
+            )}
+            {job.source_url && (
+              <a
+                href={job.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="p-2 hover:bg-gray-100 rounded-button transition-colors"
+              >
+                <ExternalLink size={16} className="text-gray-400" />
+              </a>
+            )}
+          </div>
         </div>
       </div>
 

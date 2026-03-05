@@ -12,10 +12,11 @@ import threading
 from typing import Optional
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from api.database import get_connection, dict_from_row
-from api.services.ai_service import analyze_jd, chat_with_context, generate_market_insight
+from api.services.ai_service import analyze_jd, chat_with_context, chat_stream, decode_jd_stream, generate_market_insight
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/ai", tags=["ai"])
@@ -31,6 +32,7 @@ analyze_status = {
 
 class AIChatRequest(BaseModel):
     message: str
+    current_job_id: Optional[str] = None
     context_job_ids: list[str] = []
     conversation_history: list[dict] = []
 
@@ -40,11 +42,18 @@ class AIChatResponse(BaseModel):
     suggestions: list[str] = []
 
 
-@router.post("/chat", response_model=AIChatResponse)
-async def ai_chat(request: AIChatRequest):
-    """AI 助手对话 - 基于岗位数据的智能问答"""
+def _load_chat_context(request: AIChatRequest):
+    """加载对话上下文所需的岗位数据"""
     conn = get_connection()
     try:
+        current_job = None
+        if request.current_job_id:
+            row = conn.execute(
+                "SELECT * FROM jobs WHERE id = ?", (request.current_job_id,)
+            ).fetchone()
+            if row:
+                current_job = dict_from_row(row)
+
         if request.context_job_ids:
             placeholders = ",".join(["?"] * len(request.context_job_ids))
             rows = conn.execute(
@@ -56,27 +65,82 @@ async def ai_chat(request: AIChatRequest):
                 "SELECT * FROM jobs ORDER BY crawl_time DESC LIMIT 50"
             ).fetchall()
         job_summaries = [dict_from_row(r) for r in rows]
+        return job_summaries, current_job
     finally:
         conn.close()
 
+
+@router.post("/chat", response_model=AIChatResponse)
+async def ai_chat(request: AIChatRequest):
+    """AI 助手对话（非流式，兜底）"""
+    job_summaries, current_job = _load_chat_context(request)
     try:
         reply = chat_with_context(
-            request.message, job_summaries, request.conversation_history
+            request.message, job_summaries, request.conversation_history, current_job
         )
-        return AIChatResponse(
-            reply=reply,
-            suggestions=[
-                "帮我对比薪资最高的 5 条岗位",
-                "哪些岗位最匹配 AI 产品方向？",
-                "帮我总结这些岗位的共同技能要求",
-            ],
-        )
+        return AIChatResponse(reply=reply, suggestions=[])
     except Exception as e:
         logger.error(f"[AI Chat] 失败: {e}")
-        return AIChatResponse(
-            reply=f"AI 服务暂时不可用：{e}",
-            suggestions=["请稍后重试"],
-        )
+        return AIChatResponse(reply=f"AI 服务暂时不可用：{e}", suggestions=[])
+
+
+@router.post("/chat/stream")
+async def ai_chat_stream(request: AIChatRequest):
+    """AI 助手对话 - 流式 SSE 输出"""
+    job_summaries, current_job = _load_chat_context(request)
+
+    def event_generator():
+        try:
+            for token in chat_stream(
+                request.message, job_summaries, request.conversation_history, current_job
+            ):
+                escaped = token.replace("\n", "\\n")
+                yield f"data: {escaped}\n\n"
+            yield "data: [DONE]\n\n"
+        except Exception as e:
+            logger.error(f"[AI Stream] 失败: {e}")
+            yield f"data: \n\nAI 服务出错：{e}\n\n"
+            yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+class DecodeJDRequest(BaseModel):
+    job_id: str
+
+
+@router.post("/decode-jd")
+async def decode_jd_endpoint(request: DecodeJDRequest):
+    """JD 黑话翻译 - 流式 SSE 输出"""
+    conn = get_connection()
+    try:
+        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (request.job_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="岗位不存在")
+        job_data = dict_from_row(row)
+    finally:
+        conn.close()
+
+    def event_generator():
+        try:
+            for token in decode_jd_stream(job_data):
+                escaped = token.replace("\n", "\\n")
+                yield f"data: {escaped}\n\n"
+            yield "data: [DONE]\n\n"
+        except Exception as e:
+            logger.error(f"[AI Decode] 失败: {e}")
+            yield f"data: 分析出错：{e}\n\n"
+            yield "data: [DONE]\n\n"
+
+    return StreamingResponse(
+        event_generator(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post("/insight")
