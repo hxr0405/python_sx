@@ -118,6 +118,13 @@ export async function deleteJob(id: string): Promise<void> {
   return fetchAPI(`/jobs/${id}`, { method: "DELETE" });
 }
 
+export async function batchDeleteJobs(ids: string[]): Promise<{ deleted: number }> {
+  return fetchAPI("/jobs/batch/delete", {
+    method: "DELETE",
+    body: JSON.stringify(ids),
+  });
+}
+
 export async function getOverviewStats(): Promise<OverviewStats> {
   return fetchAPI<OverviewStats>("/jobs/stats/overview");
 }
@@ -126,11 +133,30 @@ export async function getSkillStats(): Promise<SkillStats> {
   return fetchAPI<SkillStats>("/jobs/stats/skills");
 }
 
-export async function getSalaryStats(): Promise<{
-  salaries: string[];
+export interface DistributionItem {
+  label: string;
+  count: number;
+}
+
+export interface SalaryStats {
+  buckets: DistributionItem[];
   sample_count: number;
-}> {
-  return fetchAPI("/jobs/stats/salary");
+}
+
+export async function getSalaryStats(): Promise<SalaryStats> {
+  return fetchAPI<SalaryStats>("/jobs/stats/salary");
+}
+
+export async function getCompanySizeStats(): Promise<{ items: DistributionItem[] }> {
+  return fetchAPI("/jobs/stats/company-size");
+}
+
+export async function getIndustryStats(): Promise<{ items: DistributionItem[] }> {
+  return fetchAPI("/jobs/stats/industry");
+}
+
+export async function getEducationStats(): Promise<{ items: DistributionItem[] }> {
+  return fetchAPI("/jobs/stats/education");
 }
 
 export interface CrawlOptions {
@@ -179,6 +205,27 @@ export interface BossLoginStatus {
 
 export async function getBossLoginStatus(): Promise<BossLoginStatus> {
   return fetchAPI<BossLoginStatus>("/crawl/boss-login-status");
+}
+
+// AI 分析
+export interface AnalyzeStatus {
+  running: boolean;
+  total: number;
+  done: number;
+  errors: number;
+  progress: string;
+}
+
+export async function startAIAnalyze(batchSize: number = 20): Promise<{ message: string; count: number }> {
+  return fetchAPI(`/ai/analyze?batch_size=${batchSize}`, { method: "POST" });
+}
+
+export async function getAnalyzeStatus(): Promise<AnalyzeStatus> {
+  return fetchAPI<AnalyzeStatus>("/ai/analyze-status");
+}
+
+export async function generateInsight(): Promise<{ insights: string[]; sample_count: number }> {
+  return fetchAPI("/ai/insight", { method: "POST" });
 }
 
 export function formatRelativeTime(dateStr: string | null): string {

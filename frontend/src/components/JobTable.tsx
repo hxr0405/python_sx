@@ -17,6 +17,7 @@ import {
   getJobs,
   updateJob,
   deleteJob,
+  batchDeleteJobs,
   DIRECTION_LABELS,
   STATUS_LABELS,
   PLATFORM_LABELS,
@@ -388,10 +389,15 @@ export function JobTable() {
               <Star size={14} /> 批量标意向
             </button>
             <button
-              onClick={() => {
-                if (confirm(`确定删除 ${selectedIds.size} 条岗位？`)) {
-                  selectedIds.forEach((id) => handleDeleteJob(id));
+              onClick={async () => {
+                if (!confirm(`确定删除 ${selectedIds.size} 条岗位？`)) return;
+                try {
+                  await batchDeleteJobs(Array.from(selectedIds));
+                  setJobs((prev) => prev.filter((j) => !selectedIds.has(j.id)));
+                  if (selectedJob && selectedIds.has(selectedJob.id)) setSelectedJob(null);
                   setSelectedIds(new Set());
+                } catch {
+                  console.error("Failed to batch delete");
                 }
               }}
               className="text-sm hover:text-red-400 transition-colors flex items-center gap-1"

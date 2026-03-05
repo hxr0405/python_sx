@@ -247,16 +247,115 @@ def get_skill_stats():
 
 @router.get("/stats/salary")
 def get_salary_stats():
-    """薪资分布统计"""
+    """薪资分布统计 - 解析为日薪/月薪分桶"""
+    import re
     conn = get_connection()
     try:
         rows = conn.execute(
             "SELECT salary FROM jobs WHERE salary IS NOT NULL AND salary != ''"
         ).fetchall()
 
+        buckets: dict[str, int] = {}
+        for row in rows:
+            raw = (row["salary"] or "").strip()
+            if not raw or "面议" in raw:
+                buckets["面议"] = buckets.get("面议", 0) + 1
+                continue
+
+            daily_match = re.search(r'(\d+)\s*[-~～至到]\s*(\d+)\s*/\s*天', raw)
+            if not daily_match:
+                daily_match = re.search(r'(\d+)\s*/\s*天', raw)
+            if daily_match:
+                groups = daily_match.groups()
+                avg = int(groups[0]) if len(groups) == 1 else (int(groups[0]) + int(groups[1])) // 2
+                if avg < 100:
+                    buckets["<100/天"] = buckets.get("<100/天", 0) + 1
+                elif avg < 200:
+                    buckets["100-200/天"] = buckets.get("100-200/天", 0) + 1
+                elif avg < 300:
+                    buckets["200-300/天"] = buckets.get("200-300/天", 0) + 1
+                elif avg < 500:
+                    buckets["300-500/天"] = buckets.get("300-500/天", 0) + 1
+                else:
+                    buckets["500+/天"] = buckets.get("500+/天", 0) + 1
+                continue
+
+            k_match = re.search(r'(\d+)\s*[-~～至到]\s*(\d+)\s*[Kk千]', raw)
+            if not k_match:
+                k_match = re.search(r'(\d+)\s*[Kk千]', raw)
+            if k_match:
+                groups = k_match.groups()
+                avg = int(groups[0]) if len(groups) == 1 else (int(groups[0]) + int(groups[1])) // 2
+                if avg < 5:
+                    buckets["<5K/月"] = buckets.get("<5K/月", 0) + 1
+                elif avg < 10:
+                    buckets["5-10K/月"] = buckets.get("5-10K/月", 0) + 1
+                elif avg < 15:
+                    buckets["10-15K/月"] = buckets.get("10-15K/月", 0) + 1
+                elif avg < 25:
+                    buckets["15-25K/月"] = buckets.get("15-25K/月", 0) + 1
+                else:
+                    buckets["25K+/月"] = buckets.get("25K+/月", 0) + 1
+                continue
+
+            buckets["其他"] = buckets.get("其他", 0) + 1
+
+        daily_order = ["<100/天", "100-200/天", "200-300/天", "300-500/天", "500+/天"]
+        monthly_order = ["<5K/月", "5-10K/月", "10-15K/月", "15-25K/月", "25K+/月"]
+        other_keys = ["面议", "其他"]
+        ordered = []
+        for key in daily_order + monthly_order + other_keys:
+            if key in buckets:
+                ordered.append({"label": key, "count": buckets[key]})
+
         return {
-            "salaries": [row["salary"] for row in rows],
+            "buckets": ordered,
             "sample_count": len(rows),
         }
+    finally:
+        conn.close()
+
+
+@router.get("/stats/company-size")
+def get_company_size_stats():
+    """公司规模分布统计"""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT company_size, COUNT(*) as cnt FROM jobs "
+            "WHERE company_size IS NOT NULL AND company_size != '' "
+            "GROUP BY company_size ORDER BY cnt DESC"
+        ).fetchall()
+        return {"items": [{"label": row["company_size"], "count": row["cnt"]} for row in rows]}
+    finally:
+        conn.close()
+
+
+@router.get("/stats/industry")
+def get_industry_stats():
+    """行业分布统计"""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT industry, COUNT(*) as cnt FROM jobs "
+            "WHERE industry IS NOT NULL AND industry != '' "
+            "GROUP BY industry ORDER BY cnt DESC LIMIT 15"
+        ).fetchall()
+        return {"items": [{"label": row["industry"], "count": row["cnt"]} for row in rows]}
+    finally:
+        conn.close()
+
+
+@router.get("/stats/education")
+def get_education_stats():
+    """学历要求分布统计"""
+    conn = get_connection()
+    try:
+        rows = conn.execute(
+            "SELECT education_req, COUNT(*) as cnt FROM jobs "
+            "WHERE education_req IS NOT NULL AND education_req != '' "
+            "GROUP BY education_req ORDER BY cnt DESC"
+        ).fetchall()
+        return {"items": [{"label": row["education_req"], "count": row["cnt"]} for row in rows]}
     finally:
         conn.close()
