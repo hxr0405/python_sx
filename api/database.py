@@ -60,6 +60,9 @@ def init_db():
             evidence TEXT,
 
             raw_html TEXT,
+            company_size TEXT,
+            industry TEXT,
+            education_req TEXT,
             crawl_time TEXT NOT NULL,
 
             interest_level TEXT CHECK(interest_level IN ('high', 'medium', 'low', 'skip')),
@@ -111,6 +114,16 @@ def init_db():
     cursor.execute("""
         CREATE INDEX IF NOT EXISTS idx_jobs_platform ON jobs(platform)
     """)
+
+    for col, col_type in [
+        ("company_size", "TEXT"),
+        ("industry", "TEXT"),
+        ("education_req", "TEXT"),
+    ]:
+        try:
+            cursor.execute(f"ALTER TABLE jobs ADD COLUMN {col} {col_type}")
+        except sqlite3.OperationalError:
+            pass
 
     conn.commit()
     conn.close()

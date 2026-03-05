@@ -169,6 +169,13 @@ export function JobTable() {
         ),
         size: 140,
       }),
+      columnHelper.accessor("company_size", {
+        header: "规模",
+        cell: ({ getValue }) => (
+          <span className="text-xs text-gray-500">{getValue() || "—"}</span>
+        ),
+        size: 90,
+      }),
       columnHelper.accessor("city", {
         header: "城市",
         cell: ({ getValue }) => (

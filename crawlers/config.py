@@ -4,7 +4,7 @@
 
 CRAWL_CONFIG = {
     "boss": {
-        "keywords": ["AI产品经理", "AI产品实习", "大模型产品"],
+        "keywords": ["AI产品经理", "AI产品实习", "大模型产品", "数据产品经理", "AIGC产品"],
         "cities": ["北京", "上海", "深圳", "杭州", "广州"],
         "max_pages": 5,
         "delay_range": (3, 8),
@@ -13,8 +13,8 @@ CRAWL_CONFIG = {
         "fail_fast_http_error": 5,
     },
     "shixiseng": {
-        "keywords": ["AI产品", "大模型产品", "数据产品"],
-        "cities": ["北京", "上海", "深圳", "杭州"],
+        "keywords": ["AI产品", "大模型产品", "数据产品", "产品经理实习", "AIGC"],
+        "cities": ["北京", "上海", "深圳", "杭州", "广州"],
         "max_pages": 5,
         "delay_range": (2, 5),
         "retry_wait": 30,

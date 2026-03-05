@@ -65,7 +65,7 @@ export function DetailDrawer({ job, onClose, onUpdate }: DetailDrawerProps) {
               {job.title}
             </h2>
             <p className="text-sm text-gray-500 mt-0.5">{job.company}</p>
-            <div className="flex items-center gap-3 mt-2 text-xs text-gray-text">
+            <div className="flex items-center gap-3 mt-2 text-xs text-gray-text flex-wrap">
               <span>{job.city}</span>
               {job.salary && (
                 <>
@@ -76,6 +76,25 @@ export function DetailDrawer({ job, onClose, onUpdate }: DetailDrawerProps) {
               <span>·</span>
               <span>{PLATFORM_LABELS[job.platform] || job.platform}</span>
             </div>
+            {(job.company_size || job.industry || job.education_req) && (
+              <div className="flex items-center gap-2 mt-2 flex-wrap">
+                {job.company_size && (
+                  <span className="inline-flex items-center px-2 py-0.5 text-xs rounded-full bg-slate-100 text-slate-600">
+                    {job.company_size}
+                  </span>
+                )}
+                {job.industry && (
+                  <span className="inline-flex items-center px-2 py-0.5 text-xs rounded-full bg-violet-50 text-violet-600">
+                    {job.industry}
+                  </span>
+                )}
+                {job.education_req && (
+                  <span className="inline-flex items-center px-2 py-0.5 text-xs rounded-full bg-cyan-50 text-cyan-600">
+                    {job.education_req}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           <button
             onClick={onClose}

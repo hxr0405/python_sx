@@ -95,7 +95,7 @@ class GenericSiteAdapter(BaseSiteAdapter):
             search_url = f"{self.base_url}{self.search_path.format(kw=keyword)}"
 
             async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True)
+                browser = await p.chromium.launch(channel="msedge", headless=True)
                 page_obj = await browser.new_page(user_agent=random.choice(USER_AGENTS))
 
                 await page_obj.goto(search_url, wait_until="networkidle", timeout=30000)
@@ -132,7 +132,7 @@ class GenericSiteAdapter(BaseSiteAdapter):
             from playwright.async_api import async_playwright
 
             async with async_playwright() as p:
-                browser = await p.chromium.launch(headless=True)
+                browser = await p.chromium.launch(channel="msedge", headless=True)
                 page = await browser.new_page(user_agent=random.choice(USER_AGENTS))
 
                 await page.goto(job_url, wait_until="networkidle", timeout=30000)

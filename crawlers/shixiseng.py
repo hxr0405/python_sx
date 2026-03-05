@@ -34,6 +34,9 @@ class ShixisengCrawler(CrawlerBase):
         self.retry_wait = config.get("retry_wait", 30)
         self.max_retries = config.get("max_retries", 3)
 
+        filters = config.get("filters", {})
+        self.publish_days = filters.get("publish_days")
+
     async def crawl(self, keyword: str) -> list[RawJobDetail]:
         results = []
 
@@ -44,11 +47,34 @@ class ShixisengCrawler(CrawlerBase):
             return results
 
         async with async_playwright() as p:
-            browser = await p.chromium.launch(headless=True)
+            browser = await p.chromium.launch(
+                channel="msedge",
+                headless=True,
+                args=[
+                    "--disable-blink-features=AutomationControlled",
+                    "--no-sandbox",
+                    "--disable-dev-shm-usage",
+                ],
+            )
             context = await browser.new_context(
                 user_agent=random.choice(USER_AGENTS),
                 viewport={"width": 1280, "height": 800},
+                locale="zh-CN",
+                timezone_id="Asia/Shanghai",
             )
+
+            # 反检测：移除 navigator.webdriver 标记
+            await context.add_init_script("""
+                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+                Object.defineProperty(navigator, 'plugins', {
+                    get: () => [1, 2, 3, 4, 5],
+                });
+                Object.defineProperty(navigator, 'languages', {
+                    get: () => ['zh-CN', 'zh', 'en'],
+                });
+                window.chrome = { runtime: {} };
+            """)
+
             page = await context.new_page()
 
             try:
@@ -64,22 +90,36 @@ class ShixisengCrawler(CrawlerBase):
                     )
 
                     try:
-                        await page.goto(list_url, wait_until="networkidle", timeout=30000)
+                        await page.goto(list_url, wait_until="domcontentloaded", timeout=20000)
                     except Exception as e:
                         logger.warning(f"[实习僧] 列表页加载超时: {e}")
+                        continue
+
+                    card_loaded = False
+                    for wait_sel in [".intern-wrap", "a[href*='/intern/']", ".result-list"]:
                         try:
-                            await page.goto(list_url, wait_until="domcontentloaded", timeout=15000)
+                            await page.wait_for_selector(wait_sel, timeout=8000)
+                            card_loaded = True
+                            break
                         except Exception:
-                            logger.error(f"[实习僧] 列表页加载失败，跳过第 {page_num} 页")
                             continue
 
-                    await asyncio.sleep(2)
+                    if not card_loaded:
+                        await asyncio.sleep(2)
+                        logger.debug("[实习僧] 等待岗位卡片选择器超时，继续尝试解析")
 
-                    # 先保存页面 HTML 用于调试
                     page_html = await page.content()
                     logger.debug(f"[实习僧] 列表页 HTML 长度: {len(page_html)}")
 
-                    # 多重选择器策略：尝试不同的选择器找到岗位卡片
+                    # 检测是否被反爬拦截（验证码/空白页）
+                    page_title = await page.title()
+                    current_url = page.url
+                    logger.debug(f"[实习僧] 页面标题: {page_title}, URL: {current_url}")
+                    if "验证" in page_title or "安全" in page_title:
+                        logger.warning("[实习僧] 检测到反爬验证页面")
+                        self.on_parse_error(list_url, page_html)
+                        break
+
                     job_cards = await self._extract_job_cards(page, page_html)
 
                     if not job_cards:
@@ -90,17 +130,20 @@ class ShixisengCrawler(CrawlerBase):
 
                     logger.info(f"[实习僧] 第 {page_num} 页找到 {len(job_cards)} 条岗位")
 
-                    for job in job_cards:
-                        if self._should_stop:
+                    for job_idx, job in enumerate(job_cards):
+                        if self._should_stop or len(results) >= self.max_jobs:
+                            self._should_stop = True
                             break
 
+                        self._report_progress(
+                            detail=f"第{page_num}页 {job_idx+1}/{len(job_cards)} - {job.title}",
+                        )
                         await self.random_delay()
 
                         detail = await self._get_detail_playwright(context, job)
                         if detail:
                             results.append(detail)
                         else:
-                            # 降级兜底：入库列表页可解析字段
                             results.append(RawJobDetail(
                                 title=job.title,
                                 company=job.company,
@@ -111,6 +154,8 @@ class ShixisengCrawler(CrawlerBase):
                                 crawl_time=datetime.now().isoformat(),
                             ))
 
+                    if self._should_stop:
+                        break
                     await self.random_delay()
 
             except Exception as e:
@@ -129,12 +174,15 @@ class ShixisengCrawler(CrawlerBase):
 
         # 策略 1: 通过 Playwright DOM 查询所有包含岗位链接的元素
         selectors_to_try = [
-            # 基于开源项目研究的选择器
+            # 2026 年实测有效的选择器
+            ".intern-wrap .intern-detail__job a[href*='/intern/']",
             ".intern-wrap .intern-detail__job a",
-            ".job-list a[href*='/intern/']",
+            ".intern-item a[href*='/intern/']",
+            ".result-list a[href*='/intern/']",
+            # 通用选择器
             "a[href*='/intern/']",
             ".intern-wrap a",
-            # 更通用的选择器
+            ".job-list a[href*='/intern/']",
             ".job-pannel-one a",
             ".position-list a[href*='intern']",
         ]
@@ -214,14 +262,21 @@ class ShixisengCrawler(CrawlerBase):
         detail_page = None
         try:
             detail_page = await context.new_page()
-            await detail_page.goto(job.detail_url, wait_until="networkidle", timeout=20000)
-            await asyncio.sleep(1)
+            await detail_page.goto(job.detail_url, wait_until="domcontentloaded", timeout=15000)
+
+            for wait_sel in [".job_detail", ".job-content", ".new_job_name"]:
+                try:
+                    await detail_page.wait_for_selector(wait_sel, timeout=5000)
+                    break
+                except Exception:
+                    continue
 
             html = await detail_page.content()
 
             # 提取公司名 - 多重选择器
             company = ""
-            for sel in [".com-name", ".company-name", "a[href*='/company/']", ".com_intro"]:
+            for sel in [".com-name", ".intern-detail__company a", ".company-name",
+                        "a[href*='/company/']", ".com_intro"]:
                 try:
                     el = await detail_page.query_selector(sel)
                     if el:
@@ -290,6 +345,44 @@ class ShixisengCrawler(CrawlerBase):
                 except Exception:
                     continue
 
+            company_size = ""
+            industry = ""
+            education = ""
+            for sel in [".com-detail", ".company-info", ".com_intro", ".job-com-info"]:
+                try:
+                    el = await detail_page.query_selector(sel)
+                    if el:
+                        info_text = (await el.inner_text()).strip()
+                        if info_text:
+                            import re
+                            size_match = re.search(r'(\d[\d\-~～]+人[以上]*)', info_text)
+                            if size_match:
+                                company_size = size_match.group(1)
+                            for ind_kw in ["互联网", "科技", "金融", "教育", "电商", "游戏",
+                                           "医疗", "传媒", "房地产", "软件", "通信", "汽车",
+                                           "物流", "人工智能", "消费品", "文化", "咨询", "广告"]:
+                                if ind_kw in info_text:
+                                    start = info_text.find(ind_kw)
+                                    segment = info_text[max(0, start-5):start+15]
+                                    ind_match = re.search(r'[\u4e00-\u9fff/·]+', segment)
+                                    if ind_match:
+                                        industry = ind_match.group(0).strip("/·")
+                                    break
+                            break
+                except Exception:
+                    continue
+
+            for sel in [".job_academic", ".edu", "[class*='degree']", "[class*='edu']"]:
+                try:
+                    el = await detail_page.query_selector(sel)
+                    if el:
+                        edu_text = (await el.inner_text()).strip()
+                        if edu_text:
+                            education = edu_text
+                            break
+                except Exception:
+                    continue
+
             jd_parts = self._split_jd(full_jd)
 
             return RawJobDetail(
@@ -304,6 +397,9 @@ class ShixisengCrawler(CrawlerBase):
                 raw_html=html,
                 platform="shixiseng",
                 crawl_time=datetime.now().isoformat(),
+                company_size=company_size,
+                industry=industry,
+                education_req=education,
             )
 
         except Exception as e:

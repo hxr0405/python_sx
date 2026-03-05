@@ -61,7 +61,7 @@ def list_jobs(
         params.extend([search_term, search_term, search_term])
 
     if days:
-        conditions.append(f"crawl_time >= datetime('now', '-{int(days)} days')")
+        conditions.append(f"crawl_time >= datetime('now', 'localtime', '-{int(days)} days')")
 
     where_clause = " AND ".join(conditions) if conditions else "1=1"
 

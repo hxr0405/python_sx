@@ -20,6 +20,9 @@ export interface Job {
   gap_hint: string | null;
   confidence: string | null;
   evidence: Record<string, { value: string; quote: string }> | null;
+  company_size: string | null;
+  industry: string | null;
+  education_req: string | null;
   interest_level: string | null;
   apply_status: string;
   status_updated_at: string | null;
@@ -130,17 +133,52 @@ export async function getSalaryStats(): Promise<{
   return fetchAPI("/jobs/stats/salary");
 }
 
-export async function startCrawl(
-  platforms?: string[]
-): Promise<{ message: string }> {
+export interface CrawlOptions {
+  platforms?: string[];
+  maxJobs?: number;
+  keywords?: string[];
+  cities?: string[];
+  publishDays?: number | null;
+  companyScale?: string[];
+  experience?: string | null;
+}
+
+export async function startCrawl(opts?: CrawlOptions): Promise<{ message: string }> {
+  const { platforms, maxJobs, keywords, cities, publishDays, companyScale, experience } = opts || {};
+  const body: Record<string, unknown> = {
+    platforms: platforms || ["shixiseng"],
+    max_jobs: maxJobs || 50,
+  };
+  if (keywords && keywords.length > 0) body.keywords = keywords;
+  if (cities && cities.length > 0) body.cities = cities;
+  if (publishDays) body.publish_days = publishDays;
+  if (companyScale && companyScale.length > 0) body.company_scale = companyScale;
+  if (experience) body.experience = experience;
   return fetchAPI("/crawl/start", {
     method: "POST",
-    body: JSON.stringify({ platforms: platforms || ["boss", "shixiseng", "career_site"] }),
+    body: JSON.stringify(body),
   });
 }
 
 export async function getCrawlStatus(): Promise<CrawlStatus> {
   return fetchAPI<CrawlStatus>("/crawl/status");
+}
+
+export async function stopCrawl(): Promise<{ message: string }> {
+  return fetchAPI("/crawl/stop", { method: "POST" });
+}
+
+export async function startBossLogin(): Promise<{ message: string }> {
+  return fetchAPI("/crawl/boss-login", { method: "POST" });
+}
+
+export interface BossLoginStatus {
+  running: boolean;
+  status: string;
+}
+
+export async function getBossLoginStatus(): Promise<BossLoginStatus> {
+  return fetchAPI<BossLoginStatus>("/crawl/boss-login-status");
 }
 
 export function formatRelativeTime(dateStr: string | null): string {

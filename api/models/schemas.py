@@ -84,6 +84,9 @@ class JobCreate(BaseModel):
     confidence: Optional[Confidence] = None
     evidence: Optional[dict[str, EvidenceItem]] = None
     raw_html: Optional[str] = None
+    company_size: Optional[str] = None
+    industry: Optional[str] = None
+    education_req: Optional[str] = None
     crawl_time: Optional[str] = None
 
 
@@ -115,6 +118,9 @@ class JobResponse(BaseModel):
     gap_hint: Optional[str] = None
     confidence: Optional[str] = None
     evidence: Optional[dict] = None
+    company_size: Optional[str] = None
+    industry: Optional[str] = None
+    education_req: Optional[str] = None
     interest_level: Optional[str] = None
     apply_status: str = "new"
     status_updated_at: Optional[str] = None
@@ -149,3 +155,8 @@ class CrawlRequest(BaseModel):
     """一键采集请求"""
     platforms: list[str] = Field(default_factory=lambda: ["boss", "shixiseng", "career_site"])
     keywords: Optional[list[str]] = None
+    cities: Optional[list[str]] = None
+    max_jobs: int = Field(default=50, ge=1, le=500, description="本次采集最大岗位数")
+    publish_days: Optional[int] = Field(default=None, description="发布时间筛选：最近N天内")
+    company_scale: Optional[list[str]] = Field(default=None, description="公司规模筛选")
+    experience: Optional[str] = Field(default=None, description="经验要求筛选")

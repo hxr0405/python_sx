@@ -8,6 +8,7 @@ import asyncio
 import json
 import random
 import time
+import traceback
 import uuid
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
@@ -28,6 +29,10 @@ class RawJob:
     source_url: str = ""
     detail_url: str = ""
     platform: str = ""
+    company_size: str = ""
+    industry: str = ""
+    education_req: str = ""
+    experience_req: str = ""
 
 
 @dataclass
@@ -44,6 +49,9 @@ class RawJobDetail:
     raw_html: str = ""
     platform: str = ""
     crawl_time: str = field(default_factory=lambda: datetime.now().isoformat())
+    company_size: str = ""
+    industry: str = ""
+    education_req: str = ""
 
 
 @dataclass
@@ -93,10 +101,21 @@ class CrawlerBase(ABC):
         self.config = config
         self.delay_range = config.get("delay_range", (2, 5))
         self.max_pages = config.get("max_pages", 5)
+        self.max_jobs = config.get("max_jobs", 200)
         self.request_timeout = config.get("request_timeout", 30)
         self.consecutive_errors = 0
         self.captcha_count = 0
         self._should_stop = False
+        self._progress_callback = None
+        self._jobs_collected = 0
+
+    def set_progress_callback(self, callback):
+        """设置进度回调，用于实时更新前端状态"""
+        self._progress_callback = callback
+
+    def _report_progress(self, keyword: str = "", detail: str = "", jobs_found: int = 0):
+        if self._progress_callback:
+            self._progress_callback(keyword=keyword, detail=detail, jobs_found=jobs_found)
 
     async def random_delay(self):
         delay = random.uniform(*self.delay_range)
@@ -194,22 +213,37 @@ class CrawlerBase(ABC):
         all_jobs: list[RawJobDetail] = []
         all_stats: list[CrawlStats] = []
 
-        for kw in keywords:
+        for kw_idx, kw in enumerate(keywords):
             if self._should_stop:
                 logger.warning(f"[{self.platform}] 已触发 Fail Fast，跳过剩余关键词")
                 break
 
             logger.info(f"[{self.platform}] 开始采集关键词: {kw}")
+            self._report_progress(
+                keyword=kw,
+                detail=f"关键词 '{kw}' ({kw_idx+1}/{len(keywords)})",
+            )
             stats = CrawlStats(platform=self.platform, keyword=kw)
 
             try:
                 jobs = await self.crawl(kw)
                 stats.jobs_found = len(jobs)
                 all_jobs.extend(jobs)
-                logger.info(f"[{self.platform}] 关键词 '{kw}' 采集到 {len(jobs)} 条岗位")
-            except Exception as e:
-                logger.error(f"[{self.platform}] 关键词 '{kw}' 采集异常: {e}")
+                self._jobs_collected = len(all_jobs)
+                self._report_progress(jobs_found=self._jobs_collected)
+                logger.info(f"[{self.platform}] 关键词 '{kw}' 采集到 {len(jobs)} 条岗位 (累计 {self._jobs_collected})")
+
+                if self._jobs_collected >= self.max_jobs:
+                    logger.info(f"[{self.platform}] 已达到上限 {self.max_jobs} 条，停止采集")
+                    self._should_stop = True
+            except RuntimeError as e:
+                logger.error(f"[{self.platform}] 关键词 '{kw}' 致命错误: {e}")
                 stats.errors.append(str(e))
+                self._should_stop = True
+            except Exception as e:
+                tb = traceback.format_exc()
+                logger.error(f"[{self.platform}] 关键词 '{kw}' 采集异常: {type(e).__name__}: {e}\n{tb}")
+                stats.errors.append(f"{type(e).__name__}: {e}")
             finally:
                 stats.finish()
                 all_stats.append(stats)
